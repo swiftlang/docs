@@ -15,3 +15,7 @@ Use C and C++ libraries from Swift, make the imported APIs feel native, and expo
 
 - <doc:adding-a-c-or-cxx-library-to-your-swift-package>
 - <doc:enabling-c++-interoperability-in-your-project>
+
+### Types
+
+- <doc:importing-c-enumerations-and-option-sets-in-swift>
