@@ -14,72 +14,68 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-docs-main:
-    name: Build combined documentation (main)
+  build-docs:
+    name: Build combined documentation (${{ matrix.slug }})
     if: github.event_name != 'schedule' || github.repository == 'swiftlang/docs'
     runs-on: ubuntu-latest
+    strategy:
+      # Build every edition to completion, even when another one fails.
+      fail-fast: false
+      # One entry per published edition. `slug` sets the hosting base path,
+      # the output directory, and the artifact name. `ref` is the branch of
+      # this repository to build. A pull request into `ref` builds the pull
+      # request's head instead.
+      matrix:
+        include:
+          - slug: main
+            ref: main
+            image: swiftlang/swift:nightly-main-jammy
+          - slug: latest
+            ref: release/6.4.x
+            image: swift:6.4
     container:
-      image: swiftlang/swift:nightly-main-jammy
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: >-
-            ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main')
-                && github.event.pull_request.head.sha
-                || 'main' }}
-
-      - name: Install Python
-        run: apt-get update && apt-get install -y python3
-
-      - name: Build documentation
-        run: >-
-          python3 scripts/build_docs.py
-          --version-slug main
-          --output-dir "$GITHUB_WORKSPACE/build-output"
-
-      - name: Package build output
-        run: tar -czf "$GITHUB_WORKSPACE/combined-documentation-main.tar.gz" -C "$GITHUB_WORKSPACE/build-output" .
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: combined-documentation-main
-          path: combined-documentation-main.tar.gz
-
-  build-docs-latest:
-    name: Build combined documentation (latest)
-    if: github.event_name != 'schedule' || github.repository == 'swiftlang/docs'
-    runs-on: ubuntu-latest
-    container:
-      # update to the official swift:6.4 image when it's published and available
-      image: swift:6.4
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: >-
-            ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'release/6.4.x')
-                && github.event.pull_request.head.sha
-                || 'release/6.4.x' }}
-
-      - name: Install Python
-        run: apt-get update && apt-get install -y python3
-
-      # Transitional: release/6.4.x may not have --version-slug yet. Its
-      # build_docs.py then takes the slug from its own sources.json, which
-      # is 'latest'. Remove this check once every branch built here has the flag.
-      - name: Build documentation
+      image: ${{ matrix.image }}
+    env:
+      VERSION_SLUG: ${{ matrix.slug }}
+      ARTIFACT_NAME: combined-documentation-${{ matrix.slug }}
+    defaults:
+      run:
         shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: >-
+            ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.ref == matrix.ref)
+                && github.event.pull_request.head.sha
+                || matrix.ref }}
+
+      - name: Install Python
+        run: apt-get update && apt-get install -y python3
+
+      # Transitional: a branch whose build_docs.py predates --version-slug
+      # takes the slug from its own sources.json instead. Remove this check
+      # once every `ref` above has the flag.
+      - name: Build documentation
         run: |
           slug_args=()
           build_help="$(python3 scripts/build_docs.py --help)"
           if grep -q -- '--version-slug' <<< "$build_help"; then
-            slug_args=(--version-slug latest)
+            slug_args=(--version-slug "$VERSION_SLUG")
           fi
           python3 scripts/build_docs.py "${slug_args[@]}" --output-dir "$GITHUB_WORKSPACE/build-output"
 
+      # Catches a branch whose sources.json slug doesn't match this edition.
+      - name: Check output matches the edition
+        run: |
+          if [ ! -d "$GITHUB_WORKSPACE/build-output/$VERSION_SLUG" ]; then
+            echo "::error::Expected build-output/$VERSION_SLUG. Found: $(ls "$GITHUB_WORKSPACE/build-output" | tr '\n' ' ')"
+            exit 1
+          fi
+
       - name: Package build output
-        run: tar -czf "$GITHUB_WORKSPACE/combined-documentation-latest.tar.gz" -C "$GITHUB_WORKSPACE/build-output" .
+        run: tar -czf "$GITHUB_WORKSPACE/$ARTIFACT_NAME.tar.gz" -C "$GITHUB_WORKSPACE/build-output" .
 
       - uses: actions/upload-artifact@v7
         with:
-          name: combined-documentation-latest
-          path: combined-documentation-latest.tar.gz
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.ARTIFACT_NAME }}.tar.gz
