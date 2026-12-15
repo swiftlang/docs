@@ -20,14 +20,16 @@ checkout, or a prebuilt archive. Merges the results with `docc merge` in
 `sources.json` order, then curates the navigator and post-processes the
 combined archive.
 
+`--version-slug` is required. It names the edition (`main`, `latest`, `6.4`).
 Writes `<output-dir>/<slug>/` and `<output-dir>/build-manifest.json`. Exits 1
-if any source or step failed. See `README.md` in this directory for the
+if the slug is missing or invalid, or if any source or step failed. See `README.md` in this directory for the
 pipeline and the `sources.json` format.
 """
 
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -127,6 +129,15 @@ def parse_args(argv=None):
              "the workspace.",
     )
     parser.add_argument(
+        "--version-slug",
+        default=None,
+        metavar="SLUG",
+        help="Required. The edition to build, such as 'main', 'latest', or "
+             "'6.4'. Names the output directory <output-dir>/<SLUG> and the "
+             "hosting base path, and is recorded in build-manifest.json. "
+             "Replaces the deprecated 'version' field in sources.json.",
+    )
+    parser.add_argument(
         "--extra-hosting-prefix",
         default=None,
         metavar="PREFIX",
@@ -135,6 +146,48 @@ def parse_args(argv=None):
              "directory name or landing page title.",
     )
     return parser.parse_args(argv)
+
+
+# One path segment: starts with a letter or digit, then letters, digits,
+# '.', '_', or '-'. Rules out '/', '..', hidden names, and whitespace.
+_VERSION_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def validate_version_slug(slug):
+    """Return an error string if `slug` can't name an edition, else None.
+
+    The slug becomes `<output-dir>/<slug>`, which the build deletes and
+    replaces, and the hosting base path. So it must be one safe path segment.
+    """
+    if not slug:
+        return ("--version-slug is required. Pass the edition to build, "
+                "for example '--version-slug main', 'latest', or '6.4'.")
+    if not _VERSION_SLUG_RE.fullmatch(slug):
+        return (f"--version-slug {slug!r} is not a valid slug. Use one path "
+                "segment of letters, digits, '.', '_', or '-' that starts "
+                "with a letter or digit, such as 'main' or '6.4'.")
+    return None
+
+
+def resolve_hosting_base_path(extra_hosting_prefix, version_slug):
+    """Return the hosting base path: `<prefix>/<slug>`, or `<slug>` alone."""
+    if extra_hosting_prefix:
+        return f"{extra_hosting_prefix}/{version_slug}"
+    return version_slug
+
+
+def deprecation_warnings(config):
+    """Return warning strings for deprecated fields in `sources.json`.
+
+    The top-level `version` field is deprecated. The build ignores it and
+    takes the slug from `--version-slug` instead.
+    """
+    if "version" in config:
+        return [
+            "Top-level 'version' field in sources.json is deprecated and "
+            "ignored. The build uses --version-slug instead."
+        ]
+    return []
 
 
 def check_prerequisites():
@@ -212,8 +265,8 @@ def validate_sources(config):
     function collects every problem it finds in one pass, and does not raise
     on malformed input.
 
-    Top level: `version` must be an object with a `slug`, and `sources` must be
-    an array. If `sources` is missing or not an array, the function returns
+    Top level: `sources` must be an array. The deprecated `version` field is
+    neither required nor checked. See `deprecation_warnings`. If `sources` is missing or not an array, the function returns
     at once, because there are no entries to check.
 
     Each entry must be an object with a unique string `id` and a `type` of
@@ -231,14 +284,6 @@ def validate_sources(config):
     - `archive` sources accept only the archive fields.
     """
     errors = []
-
-    if "version" not in config:
-        errors.append("Top-level 'version' field is missing")
-    elif not isinstance(config["version"], dict):
-        errors.append("Top-level 'version' field must be an object with 'slug'")
-    else:
-        if not config["version"].get("slug"):
-            errors.append("Top-level 'version' object is missing 'slug'")
 
     if "sources" not in config:
         errors.append("Top-level 'sources' field is missing")
@@ -1427,16 +1472,16 @@ def assemble_in_source_order(results_by_index, num_sources):
     return all_archives, manifest_entries
 
 
-def write_manifest(output_dir, version, entries):
+def write_manifest(output_dir, version_slug, entries):
     """Write `<output_dir>/build-manifest.json` and print its path.
 
-    The file holds `{"version": version, "build_time": ..., "sources": entries}`.
-    `version` is the `version` object from `sources.json`, and `entries` are
-    the manifest entries from `build_source`. `build_time` is the UTC time of
+    The file holds `{"version": {"slug": version_slug}, "build_time": ...,
+    "sources": entries}`. `version_slug` is the `--version-slug` value, and
+    `entries` are the manifest entries from `build_source`. `build_time` is the UTC time of
     writing. Overwrites any existing file. `output_dir` must exist.
     """
     manifest = {
-        "version": version,
+        "version": {"slug": version_slug},
         "build_time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sources": entries,
     }
@@ -1509,7 +1554,8 @@ def main(argv=None):
     `_finalize_combined_archive`. The merged archive goes to
     `<output-dir>/<slug>`, and `build-manifest.json` to `<output-dir>`.
 
-    Returns 1 if a tool, template or config file is missing or invalid, if
+    Returns 1 if `--version-slug` is missing or invalid, if a tool, template
+    or config file is missing or invalid, if
     `--only` names no source in `sources.json`, or if any source or
     post-merge step failed. Returns 0 otherwise. `check_prerequisites` and a
     fatal archive failure call `sys.exit(1)` directly.
@@ -1519,6 +1565,13 @@ def main(argv=None):
     `build-manifest.json` with a one-entry manifest.
     """
     args = parse_args(argv)
+
+    # Checked first, before any tool lookup or filesystem change.
+    slug_error = validate_version_slug(args.version_slug)
+    if slug_error:
+        print(f"Error: {slug_error}")
+        return 1
+    version_slug = args.version_slug
 
     script_dir = Path(__file__).resolve().parent
     root_dir = script_dir.parent
@@ -1549,6 +1602,8 @@ def main(argv=None):
         print("\nFix the errors in sources.json before continuing.")
         return 1
     print(f"Validated {len(config['sources'])} source entries.")
+    for warning in deprecation_warnings(config):
+        print(f"Warning: {warning}")
 
     sources = config["sources"]
     if args.only and args.only not in {s["id"] for s in sources}:
@@ -1574,9 +1629,7 @@ def main(argv=None):
     else:
         print("No navigation.json found — combined navigator will not be curated.")
 
-    version = config["version"]
-    version_slug = version["slug"]
-    hosting_base_path = f"{args.extra_hosting_prefix}/{version_slug}" if args.extra_hosting_prefix else version_slug
+    hosting_base_path = resolve_hosting_base_path(args.extra_hosting_prefix, version_slug)
     canonical_base_url = _resolve_canonical_base_url(config)
 
     # Ensure consistent, pretty-printed DocC JSON output
@@ -1640,7 +1693,7 @@ def main(argv=None):
 
     # Generate build manifest
     if manifest_entries:
-        write_manifest(output_dir, version, manifest_entries)
+        write_manifest(output_dir, version_slug, manifest_entries)
 
     # Summary
     print()

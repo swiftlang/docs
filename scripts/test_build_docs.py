@@ -59,16 +59,19 @@ def _validate(config):
 
 
 def _wrap(entry):
-    return {
-        "version": {"slug": "main"},
-        "sources": [entry],
-    }
+    return {"sources": [entry]}
 
 
 class ValidateVersionField(unittest.TestCase):
-    def _config(self, version):
+    """The top-level `version` field is deprecated. `--version-slug` replaces it.
+
+    `validate_sources` neither requires nor rejects it, so branches that still
+    carry the field keep validating. `deprecation_warnings` reports it.
+    """
+
+    def _config(self, **extra):
         return {
-            "version": version,
+            **extra,
             "sources": [{
                 "id": "stdlib",
                 "type": "archive",
@@ -77,26 +80,75 @@ class ValidateVersionField(unittest.TestCase):
             }],
         }
 
-    def test_valid_version_object(self):
-        output = _validate(self._config({"slug": "main"}))
-        self.assertIsNone(output)
+    def test_config_without_version_is_valid(self):
+        self.assertIsNone(_validate(self._config()))
 
-    def test_version_missing_is_rejected(self):
-        config = self._config({"slug": "main"})
-        del config["version"]
-        output = _validate(config)
-        self.assertIsNotNone(output)
-        self.assertIn("version", output)
+    def test_config_with_legacy_version_is_still_valid(self):
+        for version in ({"slug": "main"}, {}, "main"):
+            with self.subTest(version=version):
+                self.assertIsNone(_validate(self._config(version=version)))
 
-    def test_version_as_plain_string_is_rejected(self):
-        output = _validate(self._config("main"))
-        self.assertIsNotNone(output)
-        self.assertIn("version", output)
+    def test_no_warning_without_version(self):
+        self.assertEqual(build_docs.deprecation_warnings(self._config()), [])
 
-    def test_version_missing_slug_is_rejected(self):
-        output = _validate(self._config({}))
-        self.assertIsNotNone(output)
-        self.assertIn("slug", output)
+    def test_legacy_version_produces_a_deprecation_warning(self):
+        warnings = build_docs.deprecation_warnings(
+            self._config(version={"slug": "latest"})
+        )
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("'version'", warnings[0])
+        self.assertIn("deprecated", warnings[0])
+        self.assertIn("ignored", warnings[0])
+        self.assertIn("--version-slug", warnings[0])
+
+
+class ValidateVersionSlug(unittest.TestCase):
+    """The slug names the output directory, which the build deletes and
+    replaces, and the hosting base path. It must be a single safe path segment.
+    """
+
+    def test_accepts_release_and_branch_slugs(self):
+        for slug in ("main", "latest", "6.4", "6.5.x", "release-6_4"):
+            with self.subTest(slug=slug):
+                self.assertIsNone(build_docs.validate_version_slug(slug))
+
+    def test_rejects_missing_slug(self):
+        for slug in (None, ""):
+            with self.subTest(slug=slug):
+                error = build_docs.validate_version_slug(slug)
+                self.assertIsNotNone(error)
+                self.assertIn("--version-slug", error)
+
+    def test_rejects_unsafe_path_segments(self):
+        for slug in (".", "..", "a/b", "6.4/", "/main", "-main", ".hidden",
+                     " main", "main ", "ma in", "a\\b"):
+            with self.subTest(slug=slug):
+                error = build_docs.validate_version_slug(slug)
+                self.assertIsNotNone(error)
+                self.assertIn(repr(slug), error)
+
+
+class ResolveHostingBasePath(unittest.TestCase):
+    def test_without_prefix_is_the_slug(self):
+        self.assertEqual(build_docs.resolve_hosting_base_path(None, "6.4"), "6.4")
+
+    def test_with_prefix_prepends_it(self):
+        self.assertEqual(
+            build_docs.resolve_hosting_base_path("docs", "latest"), "docs/latest"
+        )
+
+
+class WriteManifest(unittest.TestCase):
+    def test_records_the_command_line_slug(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            entries = [{"id": "a", "type": "local", "ref": "x", "commit": "y"}]
+            with mock.patch("builtins.print"):
+                build_docs.write_manifest(out, "6.4", entries)
+            manifest = json.loads((out / "build-manifest.json").read_text())
+        self.assertEqual(manifest["version"], {"slug": "6.4"})
+        self.assertEqual(manifest["sources"], entries)
+        self.assertIn("build_time", manifest)
 
 
 class ValidateCanonicalBaseUrlField(unittest.TestCase):
@@ -107,7 +159,6 @@ class ValidateCanonicalBaseUrlField(unittest.TestCase):
 
     def _config(self, canonical_base_url=None):
         config = {
-            "version": {"slug": "main"},
             "sources": [{
                 "id": "stdlib",
                 "type": "archive",
@@ -2123,7 +2174,6 @@ def _children_of(archive, lang="swift"):
 
 class ValidateNavigation(unittest.TestCase):
     SOURCES = {
-        "version": {"slug": "main"},
         "sources": [{"id": "a"}, {"id": "b"}],
     }
 
@@ -2789,43 +2839,37 @@ class CurateNavigatorDryRun(unittest.TestCase):
 
 
 class AutoArchiveVersionSlug(unittest.TestCase):
-    """_auto_archive must resolve the {slug} version object."""
+    """_auto_archive finds .build-output/<slug> from --version-slug only."""
 
     def _sources_path(self, tmp_path):
         scripts_dir = tmp_path / "scripts"
         scripts_dir.mkdir()
         return scripts_dir / "sources.json"
 
-    def test_uses_slug_from_version_object(self):
+    def _build(self, tmp_path, slug):
+        index_dir = tmp_path / ".build-output" / slug / "index"
+        index_dir.mkdir(parents=True)
+        (index_dir / "index.json").write_text("{}")
+
+    def test_uses_the_given_slug(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             sources_path = self._sources_path(tmp_path)
-            sources = {
-                "version": {"slug": "main"},
-                "sources": [],
-            }
-            index_dir = tmp_path / ".build-output" / "main" / "index"
-            index_dir.mkdir(parents=True)
-            (index_dir / "index.json").write_text("{}")
+            self._build(tmp_path, "6.4")
+            found = validate_navigation_cli._auto_archive("6.4", sources_path)
+            self.assertEqual(found, tmp_path.resolve() / ".build-output" / "6.4")
 
-            found = validate_navigation_cli._auto_archive(sources, sources_path)
-            self.assertEqual(found, tmp_path.resolve() / ".build-output" / "main")
-
-    def test_missing_slug_returns_none(self):
+    def test_no_slug_returns_none_even_when_a_build_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             sources_path = self._sources_path(tmp_path)
-            sources = {
-                "version": {},
-                "sources": [],
-            }
-            self.assertIsNone(validate_navigation_cli._auto_archive(sources, sources_path))
+            self._build(tmp_path, "main")
+            self.assertIsNone(validate_navigation_cli._auto_archive(None, sources_path))
 
-    def test_version_missing_entirely_returns_none(self):
+    def test_slug_without_a_build_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            sources_path = self._sources_path(tmp_path)
-            self.assertIsNone(validate_navigation_cli._auto_archive({"sources": []}, sources_path))
+            sources_path = self._sources_path(Path(tmp))
+            self.assertIsNone(validate_navigation_cli._auto_archive("main", sources_path))
 
 
 class ValidateNavigationCLI(unittest.TestCase):
@@ -2843,7 +2887,6 @@ class ValidateNavigationCLI(unittest.TestCase):
         return argv
 
     SOURCES = {
-        "version": {"slug": "main"},
         "sources": [{"id": "a"}, {"id": "b"}],
     }
 
@@ -2890,6 +2933,50 @@ class ValidateNavigationCLI(unittest.TestCase):
                 ],
             )
             self.assertEqual(validate_navigation_cli.main(argv), 1)
+
+    def _built_repo(self, tmp, slug, modules):
+        """Lay out <tmp>/scripts/{sources,navigation}.json and a build at
+        <tmp>/.build-output/<slug>; return argv for the two input files."""
+        tmp = Path(tmp)
+        scripts_dir = tmp / "scripts"
+        scripts_dir.mkdir()
+        argv = self._setup(scripts_dir, self._nav(), self.SOURCES)
+        built = _make_index(tmp, [_module(t, p) for t, p in modules])
+        target = tmp / ".build-output" / slug
+        target.parent.mkdir(parents=True)
+        built.rename(target)
+        return argv
+
+    def test_version_slug_auto_detects_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = self._built_repo(tmp, "6.4", [
+                ("Swift", "/documentation/swift"),
+                ("Internal", "/documentation/internal"),
+                ("Extra", "/documentation/extra"),
+            ])
+            with mock.patch("builtins.print"):
+                self.assertEqual(
+                    validate_navigation_cli.main(argv + ["--version-slug", "6.4"]), 1
+                )
+
+    def test_without_slug_skips_coverage_and_says_why(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = self._built_repo(tmp, "main", [
+                ("Extra", "/documentation/extra"),
+            ])
+            with mock.patch("builtins.print") as printed:
+                self.assertEqual(validate_navigation_cli.main(argv), 0)
+            output = "\n".join(str(c.args[0]) for c in printed.call_args_list if c.args)
+            self.assertIn("--version-slug", output)
+            self.assertIn("skipped coverage check", output)
+
+    def test_invalid_slug_returns_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = self._setup(tmp, self._nav(), self.SOURCES)
+            with mock.patch("builtins.print"):
+                self.assertEqual(
+                    validate_navigation_cli.main(argv + ["--version-slug", "../x"]), 1
+                )
 
 
 def _write_landing_page(archive, sections, references=None):
@@ -3160,7 +3247,7 @@ def _reusing_source(source_id="swift-foundation-internationalization", **extra):
 
 
 def _wrap_many(*entries):
-    return {"version": {"slug": "main"}, "sources": list(entries)}
+    return {"sources": list(entries)}
 
 
 class ValidateReuseCheckout(unittest.TestCase):
@@ -3595,7 +3682,7 @@ class FinalizeCombinedArchiveRealSteps(TempDirTestCase):
 
 class ValidateSourcesStrictness(unittest.TestCase):
     def _errors(self, *entries, **top):
-        config = {"version": {"slug": "main"}, "sources": list(entries)}
+        config = {"sources": list(entries)}
         config.update(top)
         return "\n".join(build_docs.validate_sources(config))
 
@@ -3754,9 +3841,32 @@ class MainCommandLine(unittest.TestCase):
             )
 
     def test_unknown_only_id_exits_nonzero(self):
-        result = self._run("--only", "no-such-source")
+        result = self._run("--version-slug", "main", "--only", "no-such-source")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no-such-source", result.stdout + result.stderr)
+
+    def test_missing_version_slug_exits_1_and_names_the_flag(self):
+        result = self._run("--only", "swift-book")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--version-slug", result.stdout + result.stderr)
+
+    def test_unsafe_version_slug_exits_1(self):
+        result = self._run("--version-slug", "../main", "--only", "swift-book")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("'../main'", result.stdout + result.stderr)
+
+    def test_slug_errors_come_before_any_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            ws = Path(tmp) / "ws"
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--output-dir", str(out),
+                 "--workspace", str(ws), "--only", "swift-book"],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(out.exists())
+            self.assertFalse(ws.exists())
 
 
 class BuildPackageTargetsEndToEnd(TempDirTestCase):
