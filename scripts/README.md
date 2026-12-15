@@ -42,11 +42,9 @@ in `CONTRIBUTING.md`.
 | `--only ID` | Build only that source and copy its archive to `--output-dir`. This skips the merge and overwrites `build-manifest.json` with a one-entry manifest. An unknown `ID` exits 1. |
 | `--extra-hosting-prefix PREFIX` | Prepend a path segment to the hosting base path, as in `PREFIX/<slug>`. The output directory name does not change. |
 
-The slug is a command-line choice, not a branch setting.
-The same branch can build more than one edition.
+One branch can build more than one edition.
 For example, `release/6.4.x` can build both `latest` and `6.4`.
-The top-level `version` field in `sources.json` is deprecated.
-The build ignores it and prints a warning when it's present.
+The build ignores a top-level `version` field in `sources.json` and prints a deprecation warning.
 
 The script exits 1 if any source or post-merge step fails.
 Archive sources build first.

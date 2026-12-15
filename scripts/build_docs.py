@@ -134,8 +134,7 @@ def parse_args(argv=None):
         metavar="SLUG",
         help="Required. The edition to build, such as 'main', 'latest', or "
              "'6.4'. Names the output directory <output-dir>/<SLUG> and the "
-             "hosting base path, and is recorded in build-manifest.json. "
-             "Replaces the deprecated 'version' field in sources.json.",
+             "hosting base path, and is recorded in build-manifest.json.",
     )
     parser.add_argument(
         "--extra-hosting-prefix",
@@ -179,8 +178,7 @@ def resolve_hosting_base_path(extra_hosting_prefix, version_slug):
 def deprecation_warnings(config):
     """Return warning strings for deprecated fields in `sources.json`.
 
-    The top-level `version` field is deprecated. The build ignores it and
-    takes the slug from `--version-slug` instead.
+    Warns about the top-level `version` field, which the build ignores.
     """
     if "version" in config:
         return [
@@ -265,9 +263,8 @@ def validate_sources(config):
     function collects every problem it finds in one pass, and does not raise
     on malformed input.
 
-    Top level: `sources` must be an array. The deprecated `version` field is
-    neither required nor checked. See `deprecation_warnings`. If `sources` is missing or not an array, the function returns
-    at once, because there are no entries to check.
+    Top level: `sources` must be an array. If `sources` is missing or not an
+    array, the function returns at once, because there are no entries to check.
 
     Each entry must be an object with a unique string `id` and a `type` of
     `local`, `git`, or `archive`. `SOURCE_FIELDS` lists the fields each type

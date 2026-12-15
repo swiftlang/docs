@@ -68,10 +68,9 @@ def _load_json(path):
 def _auto_archive(slug, sources_path):
     """Return `.build-output/<slug>` if that build exists, else None.
 
-    `slug` comes from --version-slug. The deprecated `version` field in
-    sources.json is never read. The path resolves relative to sources.json
-    (…/<dir>/../.build-output/<slug>), so pointing --sources at a throwaway
-    file does not pick up the real build.
+    `slug` comes from --version-slug. The path resolves relative to
+    sources.json (…/<dir>/../.build-output/<slug>), so pointing --sources at
+    a throwaway file does not pick up the real build.
     """
     if not slug:
         return None

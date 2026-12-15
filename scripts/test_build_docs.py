@@ -63,10 +63,8 @@ def _wrap(entry):
 
 
 class ValidateVersionField(unittest.TestCase):
-    """The top-level `version` field is deprecated. `--version-slug` replaces it.
-
-    `validate_sources` neither requires nor rejects it, so branches that still
-    carry the field keep validating. `deprecation_warnings` reports it.
+    """`validate_sources` accepts a config with or without a top-level
+    `version` field. `deprecation_warnings` reports the field when present.
     """
 
     def _config(self, **extra):
@@ -83,7 +81,7 @@ class ValidateVersionField(unittest.TestCase):
     def test_config_without_version_is_valid(self):
         self.assertIsNone(_validate(self._config()))
 
-    def test_config_with_legacy_version_is_still_valid(self):
+    def test_config_with_version_is_valid(self):
         for version in ({"slug": "main"}, {}, "main"):
             with self.subTest(version=version):
                 self.assertIsNone(_validate(self._config(version=version)))
@@ -91,7 +89,7 @@ class ValidateVersionField(unittest.TestCase):
     def test_no_warning_without_version(self):
         self.assertEqual(build_docs.deprecation_warnings(self._config()), [])
 
-    def test_legacy_version_produces_a_deprecation_warning(self):
+    def test_version_produces_a_deprecation_warning(self):
         warnings = build_docs.deprecation_warnings(
             self._config(version={"slug": "latest"})
         )
