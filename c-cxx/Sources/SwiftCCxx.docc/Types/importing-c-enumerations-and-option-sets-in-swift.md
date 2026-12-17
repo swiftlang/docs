@@ -1,12 +1,12 @@
 # Importing C enumerations and option sets in Swift
 
-Annotate a C enumeration to import it as an exhaustive enumeration or `OptionSet`.
+Annotate a C enumeration to import it as an exhaustive enumeration or option set.
 
 ## Overview
 
-C expresses a fixed set of choices two ways: an enumeration of mutually exclusive cases, and a set of bit flags that combine. Without annotation, both import as an integer type with a global constant for each case. That also means Swift can't check a `switch` for completeness, and there's no `.shorthand` or `[.read, .write]` syntax.
+C expresses a fixed set of choices two ways: an enumeration of mutually exclusive cases and a set of bit flags that combine. Without annotation, both import as an integer type with a global constant for each case. That also means Swift can't check a `switch` statement for completeness, and you can't use dot syntax or `[.read, .write]` option-set syntax.
 
-This article shows how to annotate a C enumeration to be imported as either a Swift `enum` or `OptionSet`.
+This article shows how to annotate a C enumeration so Swift imports it as either a Swift `enum` or an `OptionSet`.
 
 ### Import a C enumeration as a Swift enumeration
 
@@ -19,7 +19,7 @@ typedef uint32_t PinionBackend;
 #define PINION_BACKEND_REMOTE  0x00000003
 ```
 
-Nothing ties the constants to the typedef and Swift imports each `#define` as its own `Int32` global, disconnected from `PinionBackend` and from each other:
+Nothing ties the constants to the typedef, and Swift imports each `#define` as a separate `Int32` global, disconnected from `PinionBackend` and the other constants:
 
 ```swift
 let backend = PINION_BACKEND_GPU   // type Int32, not PinionBackend
@@ -35,13 +35,13 @@ typedef enum PinionBackend {
 } PinionBackend;
 ```
 
-Each case is now at least typed as `PinionBackend`, instead of an unrelated `Int32`, but there's still no dot-syntax and no exhaustiveness checking:
+Each case now has the type `PinionBackend` instead of an unrelated `Int32`, but you still can't use dot syntax and Swift doesn't check for exhaustiveness:
 
 ```swift
-let backend = PinionBackendGPU   // type PinionBackend, but no .shorthand yet
+let backend = PinionBackendGPU   // type PinionBackend, but no dot syntax yet
 ```
 
-Define it as a closed enumeration by adding `__attribute__((enum_extensibility(closed)))` right after `enum`:
+Define the enumeration as closed by adding `__attribute__((enum_extensibility(closed)))` right after `enum`:
 
 ```c
 typedef enum __attribute__((enum_extensibility(closed))) PinionBackend {
@@ -51,13 +51,13 @@ typedef enum __attribute__((enum_extensibility(closed))) PinionBackend {
 } PinionBackend;
 ```
 
-Swift now imports it as an enumeration, with each case a short, type-checked member:
+Swift now imports `PinionBackend` as an enumeration, with each case as a short, type-checked member:
 
 ```swift
 let backend: PinionBackend = .GPU
 ```
 
-Now, you can use `switch` statements and the compiler verifies it is exhaustive:
+Now you can use a `switch` statement, and the compiler verifies that it's exhaustive:
 
 ```swift
 let backend: PinionBackend = .GPU
@@ -68,11 +68,11 @@ case .remote: print("remote")
 }
 ```
 
-For more information, see [enum_extensibility](https://clang.llvm.org/docs/AttributeReference.html#enum-extensibility).
+For more information, see [`enum_extensibility`](https://clang.llvm.org/docs/AttributeReference.html#enum-extensibility).
 
-### Import C bit flags as an OptionSet
+### Import C bit flags as an option set
 
-C bit flags are usually a scalar typedef with `static const` values combined by hand:
+C bit flags usually use a scalar typedef with `static const` values that you combine manually:
 
 ```c
 typedef uint32_t PinionJobFlags;
@@ -81,7 +81,7 @@ static const PinionJobFlags PinionJobFlags_Write  = 0x00000002;
 static const PinionJobFlags PinionJobFlags_Shared = 0x00000004;
 ```
 
-To import as a Swift `OptionSet`, rewrite the values as cases of an `enum` and add the `flag_enum` and `enum_extensibility` attributes:
+To import the flags as a Swift `OptionSet`, rewrite the values as cases of an `enum` and add the `flag_enum` and `enum_extensibility` attributes:
 
 ```c
 typedef enum __attribute__((flag_enum, enum_extensibility(open))) PinionJobFlags {
@@ -91,13 +91,13 @@ typedef enum __attribute__((flag_enum, enum_extensibility(open))) PinionJobFlags
 } PinionJobFlags;
 ```
 
-Swift imports it as an `OptionSet`, with array-literal syntax:
+Swift imports `PinionJobFlags` as an `OptionSet` with array-literal syntax:
 
 ```swift
 let jobFlags: PinionJobFlags = [.read, .shared]
 ```
 
-`contains`, `union`, `insert`, and the rest of `OptionSet`'s API all work:
+Methods such as `contains(_:)`, `union(_:)`, `insert(_:)`, and the rest of the `OptionSet` API work automatically:
 
 ```swift
 let jobFlags: PinionJobFlags = [.read, .shared]
