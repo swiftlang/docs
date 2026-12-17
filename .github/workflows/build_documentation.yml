@@ -34,7 +34,14 @@ jobs:
         run: apt-get update && apt-get install -y python3
 
       - name: Build documentation
-        run: python3 scripts/build_docs.py --output-dir "$GITHUB_WORKSPACE/build-output"
+        run: python3 scripts/build_docs.py --version-slug latest --output-dir "$GITHUB_WORKSPACE/build-output"
+
+      - name: Check output matches the edition
+        run: |
+          if [ ! -d "$GITHUB_WORKSPACE/build-output/latest" ]; then
+            echo "::error::Expected build-output/latest. Found: $(ls "$GITHUB_WORKSPACE/build-output" | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Package build output
         run: tar -czf "$GITHUB_WORKSPACE/combined-documentation.tar.gz" -C "$GITHUB_WORKSPACE/build-output" .
