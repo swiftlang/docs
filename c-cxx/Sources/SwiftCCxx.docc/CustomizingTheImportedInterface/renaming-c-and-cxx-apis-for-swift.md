@@ -21,7 +21,7 @@ The macro comes from `<swift/bridging>`; see <doc:enabling-c++-interoperability-
 
 Beyond a plain rename, `SWIFT_NAME` can add argument labels or change the form of a declaration. Label a parameter `self:` and a free function becomes a method. Give it an `init` name, and it becomes an initializer. Pair a `getter:` name with a `setter:` name, and the two functions become one property.
 
-This article shows how to use `SWIFT_NAME` to add argument labels, and to turn a function into a method, an initializer, or a property. C++ classes get the same property treatment through a second macro, `SWIFT_COMPUTED_PROPERTY`, covered at the end.
+This article shows how to use `SWIFT_NAME` to add argument labels and to turn a function into a method, an initializer, or a property. C++ classes get the same property treatment through a second macro, `SWIFT_COMPUTED_PROPERTY`, covered at the end.
 
 ### Add argument labels to C functions
 
@@ -51,7 +51,7 @@ The call site now says what each argument is:
 encryptData(data, using: key, iv: iv)
 ```
 
-This is often the smallest change you can make to a header for the biggest gain in readability at the call site.
+Adding argument labels is often the smallest change you can make to a header for the biggest gain in readability at the call site.
 
 ### Import C functions as Swift methods
 
@@ -69,14 +69,14 @@ typedef struct PinionBuffer {
 PinionBuffer pinion_engine_create_buffer(PinionEngine engine, uint64_t size);
 ```
 
-Called this way, the function reads like any other free function, with nothing at the call site showing that it belongs to `PinionEngine` in particular:
+When you call it this way, the function reads like any other free function, with nothing at the call site showing that it belongs to `PinionEngine` in particular:
 
 ```swift
 var engine = PinionEngine(worker_count: 0)
 let buffer = pinion_engine_create_buffer(engine, 1024)
 ```
 
-Label one of a function's parameters `self:` to move it onto that parameter's type as an instance method:
+Label one of a function's parameters `self:` to move the function onto that parameter's type as an instance method:
 
 ```c
 SWIFT_NAME(PinionEngine.makeBuffer(self:size:))
@@ -86,7 +86,7 @@ PinionBuffer pinion_engine_create_buffer(
 );
 ```
 
-The receiver's type must already be a type Swift imports as a class or a structure — here, `PinionEngine`. The receiver parameter disappears from the Swift signature, and calling it looks like any other method call:
+The receiver's type must already be a type Swift imports as a class or a structure — here, `PinionEngine`. The receiver parameter disappears from the Swift signature, and calling the method looks like any other Swift method call:
 
 ```swift
 var engine = PinionEngine(worker_count: 0)
@@ -97,7 +97,7 @@ let buffer = engine.makeBuffer(size: 1024)
 
 ### Import C functions as Swift initializers
 
-A C factory function such as `pinion_buffer_descriptor_make` returns a new value, but looks like any other function call:
+A C factory function such as `pinion_buffer_descriptor_make` returns a new value, but calling it looks like any other function call:
 
 ```c
 typedef enum {
@@ -124,7 +124,7 @@ SWIFT_NAME(PinionBufferDescriptor.init(size:flags:))
 PinionBufferDescriptor pinion_buffer_descriptor_make(uint64_t size, PinionBufferFlags flags);
 ```
 
-The call now reads like any other initializer:
+The call now reads like any other initializer call:
 
 ```swift
 let desc = PinionBufferDescriptor(size: 1024, flags: PinionBufferFlagsShared)
@@ -132,7 +132,7 @@ let desc = PinionBufferDescriptor(size: 1024, flags: PinionBufferFlagsShared)
 
 ### Import C functions as Swift properties
 
-C functions that act like Swift properties get imported as functions and lack the advantages that properties provide.
+Swift imports C functions that act like properties as regular functions, so they lack the advantages that properties provide:
 
 ```c
 typedef struct PinionQueue {
@@ -207,7 +207,7 @@ private:
 };
 ```
 
-As with a C accessor pair, a getter alone becomes read-only and a getter and setter pair becomes read-write:
+As with a C accessor pair, a getter alone becomes read-only, and a getter and setter pair becomes read-write:
 
 ```swift
 var gauge = Gauge()
