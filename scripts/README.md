@@ -5,7 +5,7 @@ To build the combined documentation and view the result locally:
 - from the docs repository root:
 ```bash
 set -e
-./scripts/build_docs.py
+./scripts/build_docs.py --version-slug latest
 python3 -m http.server 8123 --directory .build-output
 ```
 
@@ -15,11 +15,11 @@ Then in another terminal:
 open http://localhost:8123/latest/documentation/
 ```
 
-Serve from `.build-output` (the parent), not `.build-output/latest`: the build
-bakes a `/latest/` hosting base path into every asset URL, so the `/latest/`
-prefix must map to the `latest/` directory. The name comes from the `slug` in
-`sources.json`. This example avoids port 8000, which can be commonly used by
-other apps or examples.
+Serve from `.build-output` (the parent), not `.build-output/latest`.
+The build bakes a `/latest/` hosting base path into every asset URL.
+So the `/latest/` prefix must map to the `latest/` directory.
+The name comes from `--version-slug`.
+This example avoids port 8000, which other apps and examples often use.
 
 > Note: Ensure that you have a version of Swift available that will build the 
 > content that you point at in sources.json. For latest development tree builds,
@@ -30,11 +30,16 @@ other apps or examples.
 
 | Option | Effect |
 | --- | --- |
+| `--version-slug SLUG` | Required. The edition to build, such as `main`, `latest`, or `6.4`. Names the output directory `<output-dir>/<SLUG>` and the hosting base path, and is recorded in `build-manifest.json`. Must be one path segment of letters, digits, `.`, `_`, or `-` that starts with a letter or digit. A missing or invalid slug exits 1 before the build starts. |
 | `--output-dir DIR` | Where to write the combined archive and `build-manifest.json`. Defaults to `.build-output` in the repository root. |
 | `--workspace DIR` | Where to clone repositories and stage downloads and intermediate archives. Defaults to `.workspace` in the repository root. |
 | `--clean` | Delete the workspace and the `.build/` directory of every local Swift package before building. |
 | `--only ID` | Build only that source and copy its archive to `--output-dir`. This skips the merge and overwrites `build-manifest.json` with a one-entry manifest. An unknown `ID` exits 1. |
 | `--extra-hosting-prefix PREFIX` | Prepend a path segment to the hosting base path, as in `PREFIX/<slug>`. The output directory name does not change. |
+
+One branch can build more than one edition.
+For example, `release/6.4.x` can build both `latest` and `6.4`.
+The build ignores a top-level `version` field in `sources.json` and prints a deprecation warning.
 
 The script exits 1 if any source or post-merge step fails.
 Archive sources build first.
@@ -180,10 +185,15 @@ Run the standalone checker — it does **not** modify any build output:
 
 ```bash
 # From the repo root. Validates navigation.json against sources.json
-# (no unknown sources, every source represented) and, if a combined archive
-# exists at .build-output/<version>, dry-runs curation and previews the sidebar.
+# (no unknown sources, every source represented).
 python3 scripts/validate_navigation.py
+
+# Also dry-runs curation against .build-output/main, if that build exists,
+# and previews the sidebar.
+python3 scripts/validate_navigation.py --version-slug latest
 ```
+
+Without `--version-slug` or `--archive`, the checker runs only the static checks.
 
 It exits non-zero when the manifest is invalid or a built archive contains a
 module the manifest neither groups nor hides — so it doubles as a coverage
@@ -216,7 +226,7 @@ The rough schema for this file:
 
 ```jsonc
 {
-  "version": { "slug": "main" },            // from sources.json's top-level "version"
+  "version": { "slug": "main" },            // the build's --version-slug
   "build_time": "2026-08-25T07:27:56Z",     // UTC, ISO 8601 — when the manifest was written
   "sources": [
     {
