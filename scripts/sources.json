@@ -1,7 +1,4 @@
 {
-  "version": {
-    "slug": "main"
-  },
   "sources": [
     {
       "id": "swift-book",

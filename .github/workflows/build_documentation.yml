@@ -36,6 +36,13 @@ jobs:
             ref: release/6.4.x
             image: swift:6.4
             canonical: https://docs.swift.org/latest
+          # A 6.4 build that stays canonical to /latest/ while 6.4 is the
+          # current release. When 6.5 becomes latest, point this entry's
+          # `canonical` at https://docs.swift.org/6.4.
+          - slug: '6.4'
+            ref: release/6.4.x
+            image: swift:6.4
+            canonical: https://docs.swift.org/latest
     container:
       image: ${{ matrix.image }}
     env:
@@ -56,23 +63,14 @@ jobs:
       - name: Install Python
         run: apt-get update && apt-get install -y python3
 
-      # Transitional: a branch whose build_docs.py predates --version-slug
-      # takes the slug from its own sources.json instead. A branch that
-      # predates --canonical-base-url takes the canonical URL from its own
-      # sources.json. Remove each check once every `ref` above has the flag.
       - name: Build documentation
-        run: |
-          flag_args=()
-          build_help="$(python3 scripts/build_docs.py --help)"
-          if grep -q -- '--version-slug' <<< "$build_help"; then
-            flag_args+=(--version-slug "$VERSION_SLUG")
-          fi
-          if grep -q -- '--canonical-base-url' <<< "$build_help"; then
-            flag_args+=(--canonical-base-url "$CANONICAL_BASE_URL")
-          fi
-          python3 scripts/build_docs.py "${flag_args[@]}" --output-dir "$GITHUB_WORKSPACE/build-output"
+        run: >-
+          python3 scripts/build_docs.py
+          --version-slug "$VERSION_SLUG"
+          --canonical-base-url "$CANONICAL_BASE_URL"
+          --output-dir "$GITHUB_WORKSPACE/build-output"
 
-      # Catches a branch whose sources.json slug doesn't match this edition.
+      # Catches a build that wrote its output under a different slug.
       - name: Check output matches the edition
         run: |
           if [ ! -d "$GITHUB_WORKSPACE/build-output/$VERSION_SLUG" ]; then

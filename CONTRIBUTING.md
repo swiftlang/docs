@@ -86,8 +86,9 @@ GitHub requires a login to download build artifacts, even from public repositori
    ```
 
    Use `combined-documentation-latest` instead to get the current release build.
+   Use `combined-documentation-6.4` to get the explicit Swift 6.4 build.
    Pull requests that target `main` change the `main` build.
-   Pull requests that target a release branch, such as `release/6.4.x`, change the `latest` build.
+   Pull requests that target a release branch, such as `release/6.4.x`, change both the `latest` and `6.4` builds.
 
 3. Serve the site.
 
