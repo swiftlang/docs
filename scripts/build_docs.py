@@ -538,8 +538,7 @@ def _resolve_canonical_base_url(canonical_base_url):
 
     Any other value prints a warning to stdout and returns None. That covers
     an empty string, another scheme, no host, or an unparseable URL such as
-    `http://[bad`. The warning shows up in CI logs. The build continues
-    without canonical links, because they are only SEO metadata.
+    `http://[bad`, shows up in logs as a warning
     """
     if canonical_base_url is None:
         return None
