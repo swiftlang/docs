@@ -23,20 +23,24 @@ jobs:
       fail-fast: false
       # One entry per published edition. `slug` sets the hosting base path,
       # the output directory, and the artifact name. `ref` is the branch of
-      # this repository to build. A pull request into `ref` builds the pull
+      # this repository to build. `canonical` is the base URL that every page's
+      # canonical link points at. A pull request into `ref` builds the pull
       # request's head instead.
       matrix:
         include:
           - slug: main
             ref: main
             image: swiftlang/swift:nightly-main-jammy
+            canonical: https://docs.swift.org/latest
           - slug: latest
             ref: release/6.4.x
             image: swift:6.4
+            canonical: https://docs.swift.org/latest
     container:
       image: ${{ matrix.image }}
     env:
       VERSION_SLUG: ${{ matrix.slug }}
+      CANONICAL_BASE_URL: ${{ matrix.canonical }}
       ARTIFACT_NAME: combined-documentation-${{ matrix.slug }}
     defaults:
       run:
@@ -53,16 +57,20 @@ jobs:
         run: apt-get update && apt-get install -y python3
 
       # Transitional: a branch whose build_docs.py predates --version-slug
-      # takes the slug from its own sources.json instead. Remove this check
-      # once every `ref` above has the flag.
+      # takes the slug from its own sources.json instead. A branch that
+      # predates --canonical-base-url takes the canonical URL from its own
+      # sources.json. Remove each check once every `ref` above has the flag.
       - name: Build documentation
         run: |
-          slug_args=()
+          flag_args=()
           build_help="$(python3 scripts/build_docs.py --help)"
           if grep -q -- '--version-slug' <<< "$build_help"; then
-            slug_args=(--version-slug "$VERSION_SLUG")
+            flag_args+=(--version-slug "$VERSION_SLUG")
           fi
-          python3 scripts/build_docs.py "${slug_args[@]}" --output-dir "$GITHUB_WORKSPACE/build-output"
+          if grep -q -- '--canonical-base-url' <<< "$build_help"; then
+            flag_args+=(--canonical-base-url "$CANONICAL_BASE_URL")
+          fi
+          python3 scripts/build_docs.py "${flag_args[@]}" --output-dir "$GITHUB_WORKSPACE/build-output"
 
       # Catches a branch whose sources.json slug doesn't match this edition.
       - name: Check output matches the edition

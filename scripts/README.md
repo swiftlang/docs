@@ -36,6 +36,7 @@ in `CONTRIBUTING.md`.
 | Option | Effect |
 | --- | --- |
 | `--version-slug SLUG` | Required. The edition to build, such as `main`, `latest`, or `6.4`. Names the output directory `<output-dir>/<SLUG>` and the hosting base path, and is recorded in `build-manifest.json`. Must be one path segment of letters, digits, `.`, `_`, or `-` that starts with a letter or digit. A missing or invalid slug exits 1 before the build starts. |
+| `--canonical-base-url URL` | Optional. The base URL that every page's `<link rel="canonical">` points at, such as `https://docs.swift.org/latest`. Each page gets its own path under this URL. Without the flag, the build adds no canonical links. An invalid URL prints a warning and skips canonical links. Set it per edition in the workflow matrix. The `canonical_base_url` field in `sources.json` is deprecated and ignored. |
 | `--output-dir DIR` | Where to write the combined archive and `build-manifest.json`. Defaults to `.build-output` in the repository root. |
 | `--workspace DIR` | Where to clone repositories and stage downloads and intermediate archives. Defaults to `.workspace` in the repository root. |
 | `--clean` | Delete the workspace and the `.build/` directory of every local Swift package before building. |
