@@ -137,6 +137,14 @@ def parse_args(argv=None):
              "hosting base path, and is recorded in build-manifest.json.",
     )
     parser.add_argument(
+        "--canonical-base-url",
+        default=None,
+        metavar="URL",
+        help="Base URL that every page's <link rel=\"canonical\"> points at, "
+             "such as 'https://docs.swift.org/latest'. Optional. Without it, "
+             "the build adds no canonical links. Set it per edition.",
+    )
+    parser.add_argument(
         "--extra-hosting-prefix",
         default=None,
         metavar="PREFIX",
@@ -178,14 +186,23 @@ def resolve_hosting_base_path(extra_hosting_prefix, version_slug):
 def deprecation_warnings(config):
     """Return warning strings for deprecated fields in `sources.json`.
 
-    Warns about the top-level `version` field, which the build ignores.
+    Warns about the top-level `version` and `canonical_base_url` fields.
+    The build ignores both. It takes them from `--version-slug` and
+    `--canonical-base-url` instead.
     """
+    warnings = []
     if "version" in config:
-        return [
+        warnings.append(
             "Top-level 'version' field in sources.json is deprecated and "
             "ignored. The build uses --version-slug instead."
-        ]
-    return []
+        )
+    if "canonical_base_url" in config:
+        warnings.append(
+            "Top-level 'canonical_base_url' field in sources.json is "
+            "deprecated and ignored. The build uses --canonical-base-url "
+            "instead."
+        )
+    return warnings
 
 
 def check_prerequisites():
@@ -511,34 +528,32 @@ def _is_string_list(value):
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
-def _resolve_canonical_base_url(config):
-    """Return config's `canonical_base_url` if it is a usable URL, else None.
+def _resolve_canonical_base_url(canonical_base_url):
+    """Return `canonical_base_url` if it is a usable URL, else None.
 
-    A usable URL is a string with an `http` or `https` scheme and a host. The
-    function returns it unchanged. A missing or null field is silent, and
-    canonical-link injection does not run.
+    The argument is the value of `--canonical-base-url`. A usable URL is a
+    string with an `http` or `https` scheme and a host. The function returns
+    it unchanged. A value of None is silent, and canonical-link injection does
+    not run.
 
-    Any other value prints a warning to stdout and returns None. That covers a
-    non-string, an empty string, another scheme, no host, or an unparseable
-    URL such as `http://[bad`. The warning shows up in CI logs. The build
-    continues without canonical links, because they are only SEO metadata.
+    Any other value prints a warning to stdout and returns None. That covers
+    an empty string, another scheme, no host, or an unparseable URL such as
+    `http://[bad`, shows up in logs as a warning
     """
-    canonical_base_url = config.get("canonical_base_url")
     if canonical_base_url is None:
         return None
 
     parsed = None
-    if isinstance(canonical_base_url, str):
-        try:
-            parsed = urllib.parse.urlparse(canonical_base_url)
-        except ValueError:
-            pass
+    try:
+        parsed = urllib.parse.urlparse(canonical_base_url)
+    except ValueError:
+        pass
 
     if parsed and parsed.scheme in ("http", "https") and parsed.netloc:
         return canonical_base_url
 
     print(
-        f"Warning: 'canonical_base_url' ({canonical_base_url!r}) is not a valid "
+        f"Warning: --canonical-base-url ({canonical_base_url!r}) is not a valid "
         "absolute http(s) URL (expected e.g. 'https://docs.swift.org/latest'); "
         "skipping canonical link injection."
     )
@@ -1627,7 +1642,7 @@ def main(argv=None):
         print("No navigation.json found — combined navigator will not be curated.")
 
     hosting_base_path = resolve_hosting_base_path(args.extra_hosting_prefix, version_slug)
-    canonical_base_url = _resolve_canonical_base_url(config)
+    canonical_base_url = _resolve_canonical_base_url(args.canonical_base_url)
 
     # Ensure consistent, pretty-printed DocC JSON output
     env = os.environ.copy()

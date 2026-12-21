@@ -99,6 +99,22 @@ class ValidateVersionField(unittest.TestCase):
         self.assertIn("ignored", warnings[0])
         self.assertIn("--version-slug", warnings[0])
 
+    def test_canonical_base_url_produces_a_deprecation_warning(self):
+        warnings = build_docs.deprecation_warnings(
+            self._config(canonical_base_url="https://docs.swift.org/latest")
+        )
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("'canonical_base_url'", warnings[0])
+        self.assertIn("deprecated", warnings[0])
+        self.assertIn("ignored", warnings[0])
+        self.assertIn("--canonical-base-url", warnings[0])
+
+    def test_both_deprecated_fields_warn_separately(self):
+        warnings = build_docs.deprecation_warnings(
+            self._config(version={"slug": "main"}, canonical_base_url="https://x.org")
+        )
+        self.assertEqual(len(warnings), 2)
+
 
 class ValidateVersionSlug(unittest.TestCase):
     """The slug names the output directory, which the build deletes and
@@ -185,48 +201,59 @@ class ValidateCanonicalBaseUrlField(unittest.TestCase):
 
 class ResolveCanonicalBaseUrl(unittest.TestCase):
     """build_docs._resolve_canonical_base_url() is the single point that
-    decides whether canonical-link injection runs. A missing field is silent;
-    a malformed field prints an explicit warning (so it shows up in the build
-    script's own output, and therefore in CI logs) and disables injection for
-    this build rather than failing it outright.
+    decides whether canonical-link injection runs. It takes the value of
+    `--canonical-base-url`. An absent flag is silent; a malformed value prints
+    an explicit warning (so it shows up in CI logs) and disables injection
+    for this build rather than failing it outright.
     """
 
     def test_absent_returns_none_silently(self):
         with mock.patch("builtins.print") as mock_print:
-            result = build_docs._resolve_canonical_base_url({})
+            result = build_docs._resolve_canonical_base_url(None)
         self.assertIsNone(result)
         mock_print.assert_not_called()
 
     def test_valid_https_url_is_returned(self):
-        config = {"canonical_base_url": "https://docs.swift.org/latest"}
         with mock.patch("builtins.print") as mock_print:
-            result = build_docs._resolve_canonical_base_url(config)
+            result = build_docs._resolve_canonical_base_url(
+                "https://docs.swift.org/latest")
         self.assertEqual(result, "https://docs.swift.org/latest")
         mock_print.assert_not_called()
 
     def test_valid_http_url_is_returned(self):
-        config = {"canonical_base_url": "http://example.com/latest"}
-        result = build_docs._resolve_canonical_base_url(config)
+        result = build_docs._resolve_canonical_base_url("http://example.com/latest")
         self.assertEqual(result, "http://example.com/latest")
 
     def test_malformed_value_warns_and_disables_injection(self):
         bad_values = [
-            {"not": "a string"},
             "",
             "docs.swift.org/latest",
             "https://",
             "ftp://docs.swift.org/latest",
+            "http://[bad",
         ]
         for bad_value in bad_values:
             with self.subTest(canonical_base_url=bad_value):
-                config = {"canonical_base_url": bad_value}
                 with mock.patch("builtins.print") as mock_print:
-                    result = build_docs._resolve_canonical_base_url(config)
+                    result = build_docs._resolve_canonical_base_url(bad_value)
                 self.assertIsNone(result)
                 mock_print.assert_called_once()
                 warning = mock_print.call_args[0][0]
                 self.assertIn("Warning", warning)
-                self.assertIn("canonical_base_url", warning)
+                self.assertIn("--canonical-base-url", warning)
+
+
+class CanonicalBaseUrlFlag(unittest.TestCase):
+    def test_flag_defaults_to_none(self):
+        args = build_docs.parse_args(["--version-slug", "main"])
+        self.assertIsNone(args.canonical_base_url)
+
+    def test_flag_value_is_parsed(self):
+        args = build_docs.parse_args([
+            "--version-slug", "6.4",
+            "--canonical-base-url", "https://docs.swift.org/latest",
+        ])
+        self.assertEqual(args.canonical_base_url, "https://docs.swift.org/latest")
 
 
 class ValidateArchiveType(unittest.TestCase):
@@ -3546,9 +3573,7 @@ class TempDirTestCase(unittest.TestCase):
 class ResolveCanonicalBaseUrlMalformed(unittest.TestCase):
     def test_unparseable_url_warns_instead_of_raising(self):
         with mock.patch("builtins.print") as printed:
-            result = build_docs._resolve_canonical_base_url(
-                {"canonical_base_url": "http://[bad"}
-            )
+            result = build_docs._resolve_canonical_base_url("http://[bad")
         self.assertIsNone(result)
         self.assertTrue(printed.called)
 

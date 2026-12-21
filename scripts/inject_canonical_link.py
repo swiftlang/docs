@@ -29,8 +29,9 @@ content and de-indexed.
 This walks every index.html under an archive root and inserts a
 self-describing canonical link whose target is always rooted at a single
 fixed `canonical_base_url` (e.g. "https://docs.swift.org/latest"),
-regardless of which version_slug actually produced this archive — every
-build is expected to declare the same "latest" copy as canonical.
+regardless of which version_slug actually produced this archive.
+`build_docs.py` takes the value from `--canonical-base-url`. Each edition
+chooses its own, so an edition can name itself or another copy.
 
 Idempotent: re-running with the same base URL is a no-op, and re-running
 with a different one replaces the existing tag in place rather than adding

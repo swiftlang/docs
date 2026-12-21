@@ -34,7 +34,7 @@ jobs:
         run: apt-get update && apt-get install -y python3
 
       - name: Build documentation
-        run: python3 scripts/build_docs.py --version-slug latest --output-dir "$GITHUB_WORKSPACE/build-output"
+        run: python3 scripts/build_docs.py --version-slug latest --canonical-base-url https://docs.swift.org/latest --output-dir "$GITHUB_WORKSPACE/build-output"
 
       - name: Check output matches the edition
         run: |
